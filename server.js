@@ -16,79 +16,349 @@ app.use(bodyParser.json());
 
 app.use(express.static("public"));
 mongoose.connect("mongodb+srv://akash17ju:zxczxc1@peertopeer.za5i18n.mongodb.net/PeerToPeer", {
-  useNewUrlParser: "true",
+    useNewUrlParser: "true",
 });
 
 mongoose.connection.on("error", err => {
-  console.log("err", err)
+    console.log("err", err)
 });
 
 mongoose.connection.on("connected", (err, res) => {
-  console.log("Database is connected");
+    console.log("Database is connected");
 });
 const userSchema = new mongoose.Schema({
-    id: { type: String, unique: true, required: true },
+    userid: { type: String, unique: true, required: true },
     name: { type: String, maxlength: 64 },
     email: { type: String, maxlength: 128 },
     password: { type: String, maxlength: 64 },
+    mobileno: { type: String, maxlength: 15 },
     created_at: { type: Date },
-  });
+});
+const userProfileSchema = new mongoose.Schema({
+    userid: { type: String, unique: true, required: true },
+    gender: { type: String, maxlength: 64 },
+    residance_city: { type: String, maxlength: 108 },
+    marital_status: { type: Boolean },
+    dob: { type: Date },
+    occupation: { type: String, maxlength: 100 },
+    full_address: { type: String, maxlength: 250 },
+    img_url: { type: String, maxlength: 200 },
+    updated_at: { type: Date },
+});
 
+const bookingsSchema = new mongoose.Schema({
+    bookingid: { type: String, unique: true, required: true },
+    userid: { type: String, required: true },
+    paymentid: { type: String, unique: true, required: true },
+    accomodationid: { type: String, required: true },
+    numberofguest: { type: Number },
+    status: { type: Boolean },
+    bookingdate: { type: Date },
+});
+
+const cancelledbookingSchema = new mongoose.Schema({
+    bookingid: { type: String, unique: true, required: true },
+    reason: { type: String },
+    dateofcancelled: { type: Date }
+})
 const userModel = mongoose.model("user", userSchema);
+const userProfileModel = mongoose.model("userProfile", userProfileSchema);
+const bookingsModel = mongoose.model("bookings", bookingsSchema);
+const cancelledbookingsModel = mongoose.model("cancelledbookings", cancelledbookingSchema);
 
 
-  app.post("/v1/auth/signup", (req, res) => {
+app.post("/v1/auth/signup", (req, res) => {
     const name = req.body.name;
     const email = req.body.email;
     const password = req.body.password;
+    const mobileno = req.body.mobileno;
     if (name.length < 2) {
-      res.send("name shoud contain min 2 characters");
+        res.send("name shoud contain min 2 characters");
     }
     else if (email.length < 1) { res.send("email is required."); }
     else if (password.length < 6) { res.send("password shoud contain min 6 characters"); }
     else {
-      const id = uuid.v4();
-      const new_user = new userModel({
-        'id': id,
-        'name': name,
-        'email': email,
-        'password': sha256(password),
-        'created_at': new Date(),
-      });
-  
-      const access_token = jwt.sign(id, secretKey);
-  
-      userModel.findOne({ 'email': email }).then(result => {
+        const userid = uuid.v4();
+        const new_user = new userModel({
+            'userid': userid,
+            'name': name,
+            'email': email,
+            'password': sha256(password),
+            'mobileno': mobileno,
+            'created_at': new Date(),
+        });
+
+        const access_token = jwt.sign(userid, secretKey);
+
+        userModel.findOne({ 'mobileno': mobileno }).then(result => {
+            if (result) {
+                res.send("Mobile Number is already registerd.");
+            }
+            else {
+                new_user.save().then(result => {
+                    const response = {
+                        "status": true,
+                        "content": {
+                            "data": {
+                                "userid": result['userid'],
+                                "name": result['name'],
+                                "email": result['email'],
+                                "mobileno": result['mobileno'],
+                                "created_at": result['created_at']
+                            },
+                            "meta": {
+                                "access_token": access_token
+                            }
+                        }
+                    }
+                    res.send(response);
+                }).catch(err => {
+                    res.send("Something went wrong.");
+                })
+            }
+        }).catch(error => {
+            res.send("Something went wrong.")
+        })
+
+    }
+});
+
+app.post("/v1/auth/signin", (req, res) => {
+    const email = req.body.email;
+    const password = req.body.password;
+
+    userModel.findOne({ "email": email, "password": sha256(password) }).then(result => {
         if (result) {
-          res.send("Email is already registerd.");
-        }
-        else {
-          new_user.save().then(result => {
             const response = {
-              "status": true,
-              "content": {
-                "data": {
-                  "id": result['id'],
-                  "name": result['name'],
-                  "email": result['email'],
-                  "created_at": result['created_at']
-                },
-                "meta": {
-                  "access_token": access_token
+                "status": true,
+                "content": {
+                    "data": {
+                        "userid": result['userid'],
+                        "name": result['name'],
+                        "email": result['email'],
+                        "mobileno": result['mobileno'],
+                        "created_at": result['created_at']
+                    },
+                    "meta": {
+                        "access_token": jwt.sign(result['userid'], secretKey)
+                    }
                 }
-              }
             }
             res.send(response);
-          }).catch(err => {
-            res.send("Something went wrong.");
-          })
+        } else {
+            res.send("User not found.")
         }
-      }).catch(error => {
-        res.send("Something went wrong.")
-      })
-  
+    }).catch(err => { res.send("Something wet wrong.") })
+});
+
+app.get("/v1/auth/me", (req, res) => {
+    const authHeader = req.headers.authorization;
+    const bearer_token = authHeader && authHeader.split(' ')[1];
+    jwt.verify(bearer_token, secretKey, (err, tokenData) => {
+        if (err) {
+            res.send("You have not access.");
+        } else {
+            const userid = tokenData;
+            userModel.findOne({ "userid": userid }).then(result => {
+                if (result) {
+                    const response = {
+                        "status": true,
+                        "content": {
+                            "data": {
+                                "userid": result['userid'],
+                                "name": result['name'],
+                                "email": result['email'],
+                                "mobileno": result['mobileno'],
+                                "created_at": result['created_at']
+                            }
+                        }
+                    }
+                    res.send(response);
+                } else {
+                    res.send("user not found.");
+                }
+            }).catch(err => {
+                console.log(err);
+                res.send("Something went wrong");
+            })
+        }
+    })
+});
+
+app.post("/v1/user/addprofile", async (req, res) => {
+    try {
+
+        const new_profile = new userProfileModel({
+            "userid": req.body.userid,
+            "gender": req.body.gender,
+            "residance_city": req.body.residance_city,
+            "marital_status": req.body.marital_status,
+            "dob": req.body.dob,
+            "occupation": req.body.occupation,
+            "full_address": req.body.full_address,
+            "img_url": req.body.img_url,
+            "updated_at": new Date()
+
+        });
+        const user = await userProfileModel.findOne({ "userid": req.body.userid });
+        if (user) {
+            res.status(404).send({
+                "status": false,
+                "error": "user profile already existed"
+            })
+        } else {
+            const result = await new_profile.save();
+            res.status(200).send({
+                "status": "success",
+                "user_profile": result
+            });
+        }
+
+
+    } catch (err) {
+        console.log(err);
+        res.status(500).send(
+            {
+                "status": false,
+                "result": "server side error"
+            });
     }
-  });
+
+});
+
+app.patch("/v1/user/updateprofile/:userid", async (req, res) => {
+    try {
+        const userid = req.params.userid;
+        const patch = req.body;
+
+        const updateProfile = await userProfileModel.findOneAndUpdate(
+            { 'userid': userid },
+            { $set: patch },
+            { new: true }
+        );
+
+        if (!updateProfile) {
+            return res.status(404).json({ error: 'user not found' });
+        }
+
+        res.status(200).json({
+            "status": "success",
+            "updatedPofile": updateProfile
+        });
+
+    } catch (err) {
+        console.log(err);
+        res.status(500).send(
+            {
+                "status": false,
+                "result": "server side error"
+            });
+    }
+});
+
+app.post("/v1/booking/newbooking", async (req, res) => {
+    const authHeader = req.headers.authorization;
+    const bearer_token = authHeader && authHeader.split(' ')[1];
+    jwt.verify(bearer_token, secretKey, async (err, tokenData) => {
+        if (err) {
+            return res.status(401).send("You have not access.");
+        } else {
+            try {
+                const newbooking = new bookingsModel({
+                    "userid": tokenData,
+                    "bookingid": uuid.v4(),
+                    "paymentid": req.body.paymentid,
+                    "accomodationid": req.body.accomodationid,
+                    "numberofguest": req.body.numberofguest,
+                    "status": req.body.status,
+                    "bookingdate": new Date(),
+                });
+                const result = await newbooking.save();
+                return res.status(200).send(newbooking);
+            } catch (err) {
+                console.log(err);
+                return res.status(500).send(
+                    {
+                        "status": false,
+                        "result": "server side error"
+                    });
+            }
+        }
+    })
+});
+
+app.get("/v1/booking/myallbooking", (req, res) => {
+    const authHeader = req.headers.authorization;
+    const bearer_token = authHeader && authHeader.split(' ')[1];
+    jwt.verify(bearer_token, secretKey, async (err, tokenData) => {
+        if (err) {
+            return res.status(401).send("You have not access.");
+        } else {
+            try {
+                const result = await bookingsModel.find({
+                    "userid": tokenData
+                });
+                if (result.length > 0) {
+                    return res.status(200).send({
+                        "status": true,
+                        "result": result
+                    });
+                } else {
+                    return res.status(200).send({
+                        "status": false,
+                        "result": "zero bookings."
+                    });
+                }
+            } catch (err) {
+                console.log(err);
+                return res.status(500).send(
+                    {
+                        "status": false,
+                        "result": "server side error"
+                    });
+            }
+        }
+    });
+});
+
+app.post("/v1/booking/cancellbooking", (req, res) => {
+    const authHeader = req.headers.authorization;
+    const bearer_token = authHeader && authHeader.split(' ')[1];
+    jwt.verify(bearer_token, secretKey, async (err, tokenData) => {
+        if (err) {
+            return res.status(401).send("You have not access.");
+        } else {
+            try {
+                const result = await bookingsModel.updateOne(
+                    { "bookingid": req.body.bookingid },
+                    {
+                        $set: {
+                            "status": false
+                        }
+                    },);
+                const cancellbooking = new cancelledbookingsModel({
+                    "bookingid": req.body.bookingid,
+                    "reason": req.body.reason,
+                    "dateofcancelled": new Date()
+                });
+                const data = await cancellbooking.save();
+                return res.status(200).send({
+                    "status": "success",
+                    "result": data
+                });
+            } catch (err) {
+                console.log(err);
+                return res.status(500).send(
+                    {
+                        "status": false,
+                        "result": "server side error"
+                    });
+            }
+        }
+    });
+});
+
+
 app.listen(process.env.PORT || 3000, function () {
     console.log("Server started at http://localhost:3000/");
-  })
+})
