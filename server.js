@@ -60,11 +60,45 @@ const cancelledbookingSchema = new mongoose.Schema({
     bookingid: { type: String, unique: true, required: true },
     reason: { type: String },
     dateofcancelled: { type: Date }
+});
+
+const accomodationSchema = new mongoose.Schema({
+    venderid: { type: String, required: true },
+    accomodationid: { type: String, unique: true, required: true },
+    availabefor: { type: String, required: true },
+    totalseats: { type: Number, required: true },
+    occupancies: { type: String, required: true },
+    foodavailability: { type: String, required: true },
+    cost: { type: Number, required: true },
+    ratings: { type: Number, required: true },
+    amenities: { type: Array, required: true },
+    images: { type: Array, required: true },
+    created_at: { type: Date }
+});
+
+const paymentSchema = new mongoose.Schema({
+    paymentid: { type: String, required: true, unique: true },
+    userid: { type: String, required: true },
+    accomodationid: { type: String, required: true },
+    transactionid: { type: String, required: true, unique: true },
+    status: { type: Boolean, required: true },
+    payment_date: { type: Date }
+});
+
+const myvisitsSchema = new mongoose.Schema({
+    userid: { type: String, required: true },
+    accomodationid: { type: String, required: true, unique: true },
+    visit_date: { type: Date }
 })
+
 const userModel = mongoose.model("user", userSchema);
 const userProfileModel = mongoose.model("userProfile", userProfileSchema);
 const bookingsModel = mongoose.model("bookings", bookingsSchema);
 const cancelledbookingsModel = mongoose.model("cancelledbookings", cancelledbookingSchema);
+const accomodationModel = mongoose.model("accomodation", accomodationSchema);
+const paymentModel = mongoose.model("payment", paymentSchema);
+const myvisitsModel = mongoose.model("myvisits", myvisitsSchema);
+
 
 
 app.post("/v1/auth/signup", (req, res) => {
@@ -273,7 +307,13 @@ app.post("/v1/booking/newbooking", async (req, res) => {
                     "status": req.body.status,
                     "bookingdate": new Date(),
                 });
+
                 const result = await newbooking.save();
+                const decreaseseats = await accomodationModel.updateOne(
+                    { "accomodationid": req.body.accomodationid },
+                    {
+                        $inc: { totalseats: -(req.body.numberofguest) }
+                    },);
                 return res.status(200).send(newbooking);
             } catch (err) {
                 console.log(err);
@@ -357,6 +397,214 @@ app.post("/v1/booking/cancellbooking", (req, res) => {
         }
     });
 });
+
+app.post("/v1/vendor/registeraccomodation", (req, res) => {
+    const authHeader = req.headers.authorization;
+    const bearer_token = authHeader && authHeader.split(' ')[1];
+    jwt.verify(bearer_token, secretKey, async (err, tokenData) => {
+        if (err) {
+            return res.status(401).send("You have not access.");
+        } else {
+            try {
+                const accomodation = new accomodationModel({
+                    "venderid": tokenData,
+                    "accomodationid": uuid.v4(),
+                    "availabefor": req.body.availabefor,
+                    "totalseats": req.body.totalseats,
+                    "occupancies": req.body.occupancies,
+                    "foodavailability": req.body.foodavailability,
+                    "cost": req.body.cost,
+                    "ratings": req.body.ratings,
+                    "amenities": req.body.amenities,
+                    "images": req.body.images,
+                    "created_at": new Date()
+                });
+                const result = await accomodation.save();
+                return res.status(200).send({
+                    "status": "success",
+                    "data": accomodation
+                });
+            } catch (err) {
+                console.log(err);
+                return res.status(500).send(
+                    {
+                        "status": false,
+                        "result": "server side error"
+                    });
+            }
+        }
+    });
+});
+app.get("/v1/vendor/myaccomodation", (req, res) => {
+    const authHeader = req.headers.authorization;
+    const bearer_token = authHeader && authHeader.split(' ')[1];
+    jwt.verify(bearer_token, secretKey, async (err, tokenData) => {
+        if (err) {
+            return res.status(401).send("You have not access.");
+        } else {
+            try {
+                const result = await accomodationModel.find({
+                    "venderid": tokenData
+                });
+                if (result.length > 0) {
+                    return res.status(200).send({
+                        "status": "success",
+                        "data": result
+                    });
+                } else {
+                    return res.status(404).send("accomodations not found");
+                }
+
+            } catch (err) {
+                console.log(err);
+                return res.status(500).send(
+                    {
+                        "status": false,
+                        "result": "server side error"
+                    });
+            }
+        }
+    });
+});
+
+app.patch("/v1/vendor/updateaccomodation/:accomodationid", (req, res) => {
+    const authHeader = req.headers.authorization;
+    const bearer_token = authHeader && authHeader.split(' ')[1];
+    jwt.verify(bearer_token, secretKey, async (err, tokenData) => {
+        if (err) {
+            return res.status(401).send("You have not access.");
+        } else {
+            const accomodationid = req.params.accomodationid;
+            const patch = req.body;
+            const updateAccoomodation = await accomodationModel.findOneAndUpdate(
+                { 'accomodationid': accomodationid },
+                { $set: patch },
+                { new: true }
+            );
+            if (!updateAccoomodation) {
+                return res.status(404).json({ error: 'accomodation not found' });
+            } else {
+                return res.status(200).json({
+                    "status": "success",
+                    "updatedPofile": updateAccoomodation
+                });
+            }
+        }
+    });
+});
+
+app.post("/v1/payment/dopayment", (req, res) => {
+    const authHeader = req.headers.authorization;
+    const bearer_token = authHeader && authHeader.split(' ')[1];
+    jwt.verify(bearer_token, secretKey, async (err, tokenData) => {
+        if (err) {
+            return res.status(401).send("You have not access.");
+        } else {
+            try {
+                const new_payment = new paymentModel({
+                    "paymentid": uuid.v4(),
+                    "userid": tokenData,
+                    "accomodationid": req.body.accomodationid,
+                    "transactionid": req.body.transactionid,
+                    "status": req.body.status,
+                    "payment_date": new Date()
+                });
+                const result = await new_payment.save();
+                res.status(200).send({
+                    "status": true,
+                    "payment_details": result
+                });
+            } catch (err) {
+                console.log(err);
+                res.status(500).send(
+                    {
+                        "status": false,
+                        "result": "server side error"
+                    });
+            }
+        }
+    });
+});
+
+app.get("/v1/payment/allpayments", (req, res) => {
+    const authHeader = req.headers.authorization;
+    const bearer_token = authHeader && authHeader.split(' ')[1];
+    jwt.verify(bearer_token, secretKey, async (err, tokenData) => {
+        if (err) {
+            return res.status(401).send("You have not access.");
+        } else {
+            try {
+                const result = await paymentModel.find();
+                return res.status(200).send(result);
+            } catch (err) {
+                console.log(err);
+                return res.status(500).send(
+                    {
+                        "status": false,
+                        "result": "server side error"
+                    });
+            }
+        }
+    });
+});
+
+app.get("/v1/user/myvisits", (req, res) => {
+    const authHeader = req.headers.authorization;
+    const bearer_token = authHeader && authHeader.split(' ')[1];
+    jwt.verify(bearer_token, secretKey, async (err, tokenData) => {
+        if (err) {
+            return res.status(401).send("You have not access.");
+        } else {
+            try {
+                const result = await myvisitsModel.find();
+                if(result.length>0){
+                    return res.status(200).send(result);
+                }else{
+                    return res.status(404).send("zero visits")
+                }
+                
+            } catch (err) {
+                console.log(err);
+                return res.status(500).send(
+                    {
+                        "status": false,
+                        "result": "server side error"
+                    });
+            }
+        }
+    });
+});
+
+app.post("/v1/user/addmyvisits", (req, res) => {
+    const authHeader = req.headers.authorization;
+    const bearer_token = authHeader && authHeader.split(' ')[1];
+    jwt.verify(bearer_token, secretKey, async (err, tokenData) => {
+        if (err) {
+            return res.status(401).send("You have not access.");
+        } else {
+            try {
+                const new_visit = new myvisitsModel({
+                    "userid": tokenData,
+                    "accomodationid": req.body.accomodationid,
+                    "visit_date": new Date()
+                });
+                const result = await new_visit.save();
+                res.status(200).send({
+                    "status": true,
+                    "visit_details": result
+                });
+            } catch (err) {
+                console.log(err);
+                res.status(500).send(
+                    {
+                        "status": false,
+                        "result": "server side error"
+                    });
+            }
+        }
+    });
+});
+
 
 
 app.listen(process.env.PORT || 3000, function () {
