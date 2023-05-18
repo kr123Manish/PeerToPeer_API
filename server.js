@@ -126,9 +126,13 @@ app.post("/v1/auth/signup", (req, res) => {
 
         userModel.findOne({ 'mobileno': mobileno }).then(result => {
             if (result) {
-                res.send("Mobile Number is already registerd.");
+                res.send({
+                    "status": false,
+                    "error":"Mobile Number is already registerd."
+                });
             }
             else {
+                // console.log(new_user)
                 new_user.save().then(result => {
                     const response = {
                         "status": true,
@@ -147,6 +151,7 @@ app.post("/v1/auth/signup", (req, res) => {
                     }
                     res.send(response);
                 }).catch(err => {
+                    console.log(err);
                     res.send("Something went wrong.");
                 })
             }
